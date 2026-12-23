@@ -32,6 +32,43 @@ export const post = (path, body, opts) => api(path, { ...opts, method: 'POST', b
 export const patch = (path, body, opts) => api(path, { ...opts, method: 'PATCH', body });
 export const del = (path, opts) => api(path, { ...opts, method: 'DELETE' });
 
+/**
+ * Streams a document to the server as a raw binary body (no base64/JSON bloat),
+ * reporting upload progress as a percentage so 500 MB uploads show movement.
+ */
+export function uploadDocument(file, { title = '', author = '', category = 'Other' } = {}, { onProgress } = {}) {
+  const isPdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf';
+  const qs = new URLSearchParams({
+    filename: file.name,
+    mime: file.type || (isPdf ? 'application/pdf' : 'text/plain'),
+    title,
+    author,
+    category,
+  });
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `/api/upload/stream?${qs.toString()}`);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('content-type', 'application/octet-stream');
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100));
+    };
+    xhr.onload = () => {
+      let payload = null;
+      try {
+        payload = JSON.parse(xhr.responseText);
+      } catch {
+        payload = null;
+      }
+      if (xhr.status >= 200 && xhr.status < 300) resolve(payload);
+      else reject(new ApiError(payload?.error || `Upload failed (${xhr.status})`, xhr.status, payload));
+    };
+    xhr.onerror = () => reject(new ApiError('Upload failed. Check your connection and try again.', 0, {}));
+    xhr.onabort = () => reject(new ApiError('Upload cancelled.', 0, {}));
+    xhr.send(file);
+  });
+}
+
 export function engineLabel(engine, model) {
   if (engine === 'provider') return `Provider AI · ${model || 'model'}`;
   return 'Local reading AI';

@@ -5,7 +5,7 @@ A Scribd-style reading and document platform with an AI reading companion.
 - **Library** — 7 original multi-page documents across Business, Technology, Wellness, Science, Lifestyle, Fiction and Education, with ranked full-text search, category filters and sorting.
 - **Reader** — pagination, contents sidebar, bookmarks, reading progress, four highlight colours, sepia/night themes and text sizing.
 - **AI reading companion** — instant summary with key takeaways, cited Q&A grounded in the document (answers link back to the page), passage tools (simplify / explain / takeaways / quiz me), flip-card study decks and personalised "Picked for you" recommendations.
-- **Uploads** — bring your own `.txt`, `.md` or `.pdf` (text extracted with pdf.js); uploads are indexed by the AI layer and can be read, highlighted and shared in the library.
+- **Uploads** — bring your own `.txt`, `.md` or `.pdf` up to 500 MB (streamed to the server, text extracted with pdf.js); uploads are indexed by the AI layer and can be read, highlighted and shared in the library.
 - **Accounts & plans** — cookie sessions, Free (free documents, page-1 preview of Plus titles, 5 AI actions a day, 3 uploads) and Plus (everything unlocked, unlimited AI, 50 uploads). Demo checkout only.
 
 ## AI engines

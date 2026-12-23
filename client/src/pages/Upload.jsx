@@ -1,19 +1,16 @@
 import { useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { post, ApiError } from '../api.js';
+import { uploadDocument, ApiError } from '../api.js';
 import { useSession, useToast } from '../App.jsx';
 import { EngineBadge } from '../components/ui.jsx';
 
 const CATEGORIES = ['Business', 'Technology', 'Wellness', 'Science', 'Lifestyle', 'Fiction', 'Education', 'Other'];
-const MAX_BYTES = 12 * 1024 * 1024;
+const MAX_MB = 500;
+const MAX_BYTES = MAX_MB * 1024 * 1024;
 
-function readAsBase64(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
-    reader.onerror = () => reject(new Error('Could not read the file.'));
-    reader.readAsDataURL(file);
-  });
+function formatSize(bytes) {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(bytes >= 10 * 1024 * 1024 ? 0 : 1)} MB`;
+  return `${(bytes / 1024).toFixed(1)} KB`;
 }
 
 export default function Upload() {
@@ -28,6 +25,7 @@ export default function Upload() {
   const [category, setCategory] = useState('Other');
   const [dragOver, setDragOver] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(null);
   const [error, setError] = useState(null);
   const [result, setResult] = useState(null);
 
@@ -51,7 +49,7 @@ export default function Upload() {
   const pickFile = (f) => {
     if (!f) return;
     if (f.size > MAX_BYTES) {
-      setError('That file is larger than the 12 MB limit.');
+      setError(`That file is larger than the ${MAX_MB} MB limit.`);
       return;
     }
     const allowed = /\.(pdf|txt|md|markdown|text)$/i.test(f.name) || /^(text\/|application\/pdf)/.test(f.type || '');
@@ -74,17 +72,12 @@ export default function Upload() {
     setBusy(true);
     setError(null);
     try {
-      const isPdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf';
-      const payload = {
-        filename: file.name,
-        mime: file.type || (isPdf ? 'application/pdf' : 'text/plain'),
-        title: title.trim(),
-        author: author.trim() || user.name,
-        category,
-      };
-      if (isPdf) payload.dataBase64 = await readAsBase64(file);
-      else payload.text = await file.text();
-      const res = await post('/api/upload', payload);
+      setProgress(0);
+      const res = await uploadDocument(
+        file,
+        { title: title.trim(), author: author.trim() || user.name, category },
+        { onProgress: (pct) => setProgress(pct) }
+      );
       setResult(res);
       setFile(null);
       notify('Uploaded, extracted and indexed by AI.', 'success');
@@ -93,6 +86,7 @@ export default function Upload() {
       setError(err instanceof ApiError ? err.message : 'Upload failed. Please try again.');
     } finally {
       setBusy(false);
+      setProgress(null);
     }
   };
 
@@ -152,13 +146,13 @@ export default function Upload() {
           {file ? (
             <>
               <strong>{file.name}</strong>
-              <span className="muted small">{(file.size / 1024).toFixed(1)} KB · click to choose a different file</span>
+              <span className="muted small">{formatSize(file.size)} · click to choose a different file</span>
             </>
           ) : (
             <>
               <span className="dropzone-icon" aria-hidden="true">⇪</span>
               <strong>Drag a file here, or click to browse</strong>
-              <span className="muted small">PDF, .md or .txt up to 12 MB</span>
+              <span className="muted small">PDF, .md or .txt up to {MAX_MB} MB</span>
             </>
           )}
         </div>
@@ -184,7 +178,11 @@ export default function Upload() {
 
         <div className="form-actions">
           <button className="btn btn-primary btn-lg" type="submit" disabled={busy || !file}>
-            {busy ? 'Extracting text and running AI…' : 'Upload and analyse'}
+            {busy
+              ? progress !== null && progress < 100
+                ? `Uploading… ${progress}%`
+                : 'Extracting text and running AI…'
+              : 'Upload and analyse'}
           </button>
           <span className="muted small">Uploads stay private to your account until you share the document link.</span>
         </div>

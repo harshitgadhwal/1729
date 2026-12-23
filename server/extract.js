@@ -34,8 +34,12 @@ function toParagraphs(text, target = 420) {
 
 async function extractPdf(buffer) {
   const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  // View the buffer's bytes without copying — important for very large PDFs.
+  const bytes = buffer instanceof Uint8Array
+    ? new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength)
+    : new Uint8Array(buffer);
   const loadingTask = pdfjs.getDocument({
-    data: new Uint8Array(buffer),
+    data: bytes,
     useSystemFonts: false,
     disableFontFace: true,
     isEvalSupported: false,

@@ -1,6 +1,7 @@
 import express from 'express';
 import path from 'node:path';
 import fs from 'node:fs';
+import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import {
@@ -28,12 +29,17 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 
+const MB = 1024 * 1024;
+const MAX_UPLOAD_MB = 500;
+// Extraction caps a document at 320k characters / 40 pages, so a bounded head of a huge text file is plenty.
+const UPLOAD_TEXT_READ_BYTES = 2 * MB;
+
 export const LIMITS = {
   previewPages: 1,
   freeAiDaily: Number(process.env.FREE_AI_DAILY || 5),
   freeUploads: Number(process.env.FREE_UPLOADS || 3),
   plusUploads: 50,
-  maxUploadBytes: 12 * 1024 * 1024,
+  maxUploadBytes: MAX_UPLOAD_MB * MB,
 };
 
 const COVERS = [
@@ -198,6 +204,97 @@ function findCategory(value) {
 
 function uploadCount(userId) {
   return allDocuments().filter((d) => d.uploadedBy === userId).length;
+}
+
+function uploadCap(user) {
+  return user.plan === 'plus' ? LIMITS.plusUploads : LIMITS.freeUploads;
+}
+
+function uploadCapError(res, cap) {
+  return res.status(402).json({
+    error: `Your plan allows ${cap} uploads. Remove one or upgrade for more.`,
+    code: 'upload_limit',
+  });
+}
+
+/** Stream a raw request body into a temp file, enforcing the byte cap while it arrives. */
+function receiveUploadToFile(req, filePath, maxBytes) {
+  return new Promise((resolve, reject) => {
+    const out = fs.createWriteStream(filePath);
+    let size = 0;
+    let settled = false;
+    const fail = (err) => {
+      if (settled) return;
+      settled = true;
+      out.destroy();
+      reject(err);
+    };
+    req.on('data', (chunk) => {
+      if (settled) return;
+      size += chunk.length;
+      if (size > maxBytes) {
+        const err = new Error('Upload exceeds the size limit.');
+        err.code = 'UPLOAD_TOO_LARGE';
+        req.pause();
+        fail(err);
+        return;
+      }
+      if (!out.write(chunk)) {
+        req.pause();
+        out.once('drain', () => {
+          if (!settled) req.resume();
+        });
+      }
+    });
+    req.on('end', () => {
+      if (settled) return;
+      out.end(() => {
+        if (settled) return;
+        settled = true;
+        resolve(size);
+      });
+    });
+    req.on('error', fail);
+    req.on('aborted', () => fail(new Error('Upload aborted.')));
+    out.on('error', fail);
+  });
+}
+
+/** Store an extracted upload, index it with AI and respond — shared by both upload routes. */
+async function finishUpload(req, res, extracted, meta) {
+  const user = req.user;
+  const filename = String(meta.filename || 'document.txt').slice(0, 140);
+  const title = String(meta.title || filename.replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ')).trim().slice(0, 120) || 'Untitled document';
+  const author = String(meta.author || user.name).trim().slice(0, 80) || 'Unknown author';
+  const category = findCategory(meta.category);
+  const cover = COVERS[Math.abs([...title].reduce((a, c) => a + c.charCodeAt(0), 0)) % COVERS.length];
+  const hash = crypto.createHash('sha1').update(title + filename).digest('hex').slice(0, 10);
+
+  const doc = {
+    id: `up_${hash}`,
+    title,
+    author,
+    category,
+    description: extracted.pages[0].replace(/\s+/g, ' ').slice(0, 220),
+    tags: [],
+    cover,
+    premium: false,
+    pages: extracted.pages,
+    createdAt: new Date().toISOString(),
+    uploadedBy: user.id,
+    stats: { views: 0, reads: 0, likes: 0 },
+    summary: null,
+    sourceKind: extracted.kind,
+  };
+  const store = load();
+  if (store.documents.some((d) => d.id === doc.id)) doc.id = newId('up');
+  store.documents.push(doc);
+
+  const index = await ai.indexUpload(doc);
+  doc.summary = { ...index, engine: index.engine, createdAt: new Date().toISOString() };
+  doc.tags = index.tags || [];
+  save();
+  res.status(201).json({ doc: publicDoc(doc), summary: doc.summary });
 }
 
 /* ------------------------------ app ------------------------------ */
@@ -521,19 +618,14 @@ export function createApp() {
 
   app.post('/api/upload', requireUser, async (req, res) => {
     const user = req.user;
-    const cap = user.plan === 'plus' ? LIMITS.plusUploads : LIMITS.freeUploads;
-    if (uploadCount(user.id) >= cap) {
-      return res.status(402).json({
-        error: `Your plan allows ${cap} uploads. Remove one or upgrade for more.`,
-        code: 'upload_limit',
-      });
-    }
+    const cap = uploadCap(user);
+    if (uploadCount(user.id) >= cap) return uploadCapError(res, cap);
     const body = req.body || {};
     const filename = String(body.filename || 'document.txt').slice(0, 140);
     let buffer;
     try {
       if (typeof body.text === 'string' && body.text.trim()) {
-        if (Buffer.byteLength(body.text) > LIMITS.maxUploadBytes) return res.status(413).json({ error: 'That file is too large (12 MB limit).' });
+        if (Buffer.byteLength(body.text) > LIMITS.maxUploadBytes) return res.status(413).json({ error: `That file is too large (${MAX_UPLOAD_MB} MB limit).` });
         buffer = Buffer.from(body.text, 'utf8');
       } else if (typeof body.dataBase64 === 'string') {
         buffer = Buffer.from(body.dataBase64, 'base64');
@@ -543,7 +635,7 @@ export function createApp() {
     } catch {
       return res.status(400).json({ error: 'Could not read the uploaded file.' });
     }
-    if (buffer.length > LIMITS.maxUploadBytes) return res.status(413).json({ error: 'That file is too large (12 MB limit).' });
+    if (buffer.length > LIMITS.maxUploadBytes) return res.status(413).json({ error: `That file is too large (${MAX_UPLOAD_MB} MB limit).` });
     if (buffer.length < 20) return res.status(400).json({ error: 'That file looks empty.' });
 
     let extracted;
@@ -553,37 +645,58 @@ export function createApp() {
       return res.status(400).json({ error: err.message || 'Could not extract text from this file.' });
     }
 
-    const title = String(body.title || filename.replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' ')).trim().slice(0, 120) || 'Untitled document';
-    const author = String(body.author || user.name).trim().slice(0, 80) || 'Unknown author';
-    const category = findCategory(body.category);
-    const cover = COVERS[Math.abs([...title].reduce((a, c) => a + c.charCodeAt(0), 0)) % COVERS.length];
-    const hash = crypto.createHash('sha1').update(title + filename).digest('hex').slice(0, 10);
+    await finishUpload(req, res, extracted, { filename, title: body.title, author: body.author, category: body.category });
+  });
 
-    const doc = {
-      id: `up_${hash}`,
-      title,
-      author,
-      category,
-      description: extracted.pages[0].replace(/\s+/g, ' ').slice(0, 220),
-      tags: [],
-      cover,
-      premium: false,
-      pages: extracted.pages,
-      createdAt: new Date().toISOString(),
-      uploadedBy: user.id,
-      stats: { views: 0, reads: 0, likes: 0 },
-      summary: null,
-      sourceKind: extracted.kind,
-    };
-    const store = load();
-    if (store.documents.some((d) => d.id === doc.id)) doc.id = newId('up');
-    store.documents.push(doc);
+  // Large uploads stream here as a raw binary body: the file lands in a temp file with the
+  // size cap enforced on the fly, so a 500 MB upload never sits in memory as base64 JSON.
+  app.post('/api/upload/stream', requireUser, async (req, res) => {
+    const user = req.user;
+    const cap = uploadCap(user);
+    if (uploadCount(user.id) >= cap) return uploadCapError(res, cap);
+    const q = req.query || {};
+    const filename = String(q.filename || 'document.txt').slice(0, 140);
+    const mime = String(q.mime || '').slice(0, 100) || String(req.headers['content-type'] || '').slice(0, 100);
+    const tooLarge = () => res.status(413).json({ error: `That file is too large (${MAX_UPLOAD_MB} MB limit).` });
 
-    const index = await ai.indexUpload(doc);
-    doc.summary = { ...index, engine: index.engine, createdAt: new Date().toISOString() };
-    doc.tags = index.tags || [];
-    save();
-    res.status(201).json({ doc: publicDoc(doc), summary: doc.summary });
+    const declared = Number(req.headers['content-length']);
+    if (Number.isFinite(declared) && declared > LIMITS.maxUploadBytes) return tooLarge();
+
+    const tmpPath = path.join(os.tmpdir(), `everread-upload-${crypto.randomBytes(8).toString('hex')}`);
+    try {
+      let size;
+      try {
+        size = await receiveUploadToFile(req, tmpPath, LIMITS.maxUploadBytes);
+      } catch (err) {
+        if (err.code === 'UPLOAD_TOO_LARGE') return tooLarge();
+        return res.status(400).json({ error: 'Could not read the uploaded file.' });
+      }
+      if (size < 20) return res.status(400).json({ error: 'That file looks empty.' });
+
+      let buffer;
+      const isPdf = mime === 'application/pdf' || /\.pdf$/i.test(filename);
+      if (isPdf) {
+        buffer = await fs.promises.readFile(tmpPath);
+      } else {
+        const length = Math.min(size, UPLOAD_TEXT_READ_BYTES);
+        buffer = Buffer.alloc(length);
+        const handle = await fs.promises.open(tmpPath, 'r');
+        try {
+          await handle.read(buffer, 0, length, 0);
+        } finally {
+          await handle.close();
+        }
+      }
+      let extracted;
+      try {
+        extracted = await extractDocument(buffer, filename, mime);
+      } catch (err) {
+        return res.status(400).json({ error: err.message || 'Could not extract text from this file.' });
+      }
+      await finishUpload(req, res, extracted, { filename, title: q.title, author: q.author, category: q.category });
+    } finally {
+      fs.promises.unlink(tmpPath).catch(() => {});
+    }
   });
 
   app.delete('/api/docs/:id', requireUser, (req, res) => {
@@ -794,7 +907,7 @@ export function createApp() {
     const pages = pagesFromInput(body);
     if (!pages || pages.length === 0) return res.status(400).json({ error: 'Add some page content for the document.' });
     if (pages.join(' ').length < 20) return res.status(400).json({ error: 'The document content is too short.' });
-    if (pages.join(' ').length > LIMITS.maxUploadBytes) return res.status(413).json({ error: 'That document is too large (12 MB limit).' });
+    if (pages.join(' ').length > LIMITS.maxUploadBytes) return res.status(413).json({ error: `That document is too large (${MAX_UPLOAD_MB} MB limit).` });
     const doc = {
       id: newId('doc'),
       title,
@@ -849,7 +962,7 @@ export function createApp() {
     if (body.pages !== undefined || body.text !== undefined) {
       const pages = pagesFromInput(body);
       if (!pages || pages.length === 0) return res.status(400).json({ error: 'A document needs at least one page of content.' });
-      if (pages.join(' ').length > LIMITS.maxUploadBytes) return res.status(413).json({ error: 'That document is too large (12 MB limit).' });
+      if (pages.join(' ').length > LIMITS.maxUploadBytes) return res.status(413).json({ error: `That document is too large (${MAX_UPLOAD_MB} MB limit).` });
       doc.pages = pages;
       doc.summary = null;
       delete doc.wordCount;
@@ -886,7 +999,7 @@ export function createApp() {
     console.error('[error]', err?.message || err);
     if (res.headersSent) return next(err);
     const status = err?.type === 'entity.too.large' ? 413 : 500;
-    res.status(status).json({ error: status === 413 ? 'That upload is too large (12 MB limit).' : 'Something went wrong on our side. Please try again.' });
+    res.status(status).json({ error: status === 413 ? 'That upload is too large.' : 'Something went wrong on our side. Please try again.' });
   });
 
   return app;
