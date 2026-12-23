@@ -61,7 +61,9 @@ function parseCookies(header) {
 }
 
 function publicUser(u) {
-  return u ? { id: u.id, email: u.email, name: u.name, plan: u.plan, planSince: u.planSince, createdAt: u.createdAt } : null;
+  return u
+    ? { id: u.id, email: u.email, name: u.name, role: u.role || 'user', plan: u.plan, planSince: u.planSince, createdAt: u.createdAt }
+    : null;
 }
 
 function setSessionCookie(req, res, token) {
@@ -89,6 +91,61 @@ function currentUser(req) {
 function requireUser(req, res, next) {
   if (!req.user) return res.status(401).json({ error: 'Please sign in to continue.', code: 'auth_required' });
   next();
+}
+
+function isAdmin(user) {
+  return !!user && (user.role || 'user') === 'admin';
+}
+
+function requireAdmin(req, res, next) {
+  if (!req.user) return res.status(401).json({ error: 'Please sign in to continue.', code: 'auth_required' });
+  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Administrator access is required.', code: 'admin_required' });
+  next();
+}
+
+/** Split admin-authored content into pages: an array of pages or text separated by a lone `---` line. */
+function pagesFromInput(input) {
+  let raw;
+  if (Array.isArray(input?.pages)) raw = input.pages;
+  else if (typeof input?.text === 'string') raw = input.text.split(/\n\s*---\s*\n/);
+  else return null;
+  return raw.map((p) => String(p ?? '').trim()).filter((p) => p.length > 0);
+}
+
+function coverFor(title) {
+  return COVERS[Math.abs([...String(title)].reduce((a, c) => a + c.charCodeAt(0), 0)) % COVERS.length];
+}
+
+function adminUserView(u, store) {
+  return {
+    ...publicUser(u),
+    role: u.role || 'user',
+    uploads: store.documents.filter((d) => d.uploadedBy === u.id).length,
+    saved: store.saves.filter((s) => s.userId === u.id).length,
+    highlights: store.highlights.filter((h) => h.userId === u.id).length,
+    progress: store.progress.filter((p) => p.userId === u.id).length,
+    aiUsedToday: aiUsageToday(u.id),
+  };
+}
+
+function adminDocView(doc, store) {
+  const owner = doc.uploadedBy ? store.users.find((u) => u.id === doc.uploadedBy) : null;
+  return {
+    ...publicDoc(doc),
+    uploadedByEmail: owner ? owner.email : null,
+    sourceKind: doc.sourceKind || null,
+    summaryEngine: doc.summary?.engine || null,
+  };
+}
+
+/** Remove a document and every per-user record that points at it. */
+function deleteDocCascade(store, docIds) {
+  const ids = new Set(Array.isArray(docIds) ? docIds : [docIds]);
+  store.documents = store.documents.filter((d) => !ids.has(d.id));
+  store.saves = store.saves.filter((s) => !ids.has(s.docId));
+  store.progress = store.progress.filter((p) => !ids.has(p.docId));
+  store.highlights = store.highlights.filter((h) => !ids.has(h.docId));
+  store.bookmarks = store.bookmarks.filter((b) => !ids.has(b.docId));
 }
 
 function aiGuard(req, res, next) {
@@ -191,6 +248,7 @@ export function createApp() {
       passwordHash: hash,
       plan: 'free',
       planSince: null,
+      role: 'user',
       createdAt: new Date().toISOString(),
     };
     store.users.push(user);
@@ -595,6 +653,218 @@ export function createApp() {
       user: publicUser(user),
       notice: plan === 'plus' ? 'Demo checkout: Plus unlocked without a real payment.' : 'Switched back to the Free plan.',
     });
+  });
+
+  /* ---------- admin console ---------- */
+
+  app.get('/api/admin/overview', requireAdmin, (req, res) => {
+    const store = load();
+    const day = new Date().toISOString().slice(0, 10);
+    const docs = store.documents;
+    const sum = (arr, fn) => arr.reduce((n, x) => n + (Number(fn(x)) || 0), 0);
+    res.json({
+      stats: {
+        users: store.users.length,
+        admins: store.users.filter((u) => (u.role || 'user') === 'admin').length,
+        plusUsers: store.users.filter((u) => u.plan === 'plus').length,
+        freeUsers: store.users.filter((u) => u.plan !== 'plus').length,
+        documents: docs.length,
+        premiumDocs: docs.filter((d) => d.premium).length,
+        uploadedDocs: docs.filter((d) => d.uploadedBy).length,
+        totalPages: sum(docs, (d) => (d.pages || []).length),
+        views: sum(docs, (d) => d.stats?.views || 0),
+        reads: sum(docs, (d) => d.stats?.reads || 0),
+        saves: store.saves.length,
+        highlights: store.highlights.length,
+        sessions: store.sessions.length,
+        aiActionsToday: sum(store.usage.filter((u) => u.day === day), (u) => u.count),
+        aiActionsTotal: sum(store.usage, (u) => u.count),
+      },
+      ai: ai.aiStatus(),
+      limits: { freeAiDaily: LIMITS.freeAiDaily, freeUploads: LIMITS.freeUploads, plusUploads: LIMITS.plusUploads, previewPages: LIMITS.previewPages },
+      categories: categories(),
+      recentUsers: store.users
+        .slice()
+        .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+        .slice(0, 6)
+        .map((u) => adminUserView(u, store)),
+      topDocs: docs
+        .slice()
+        .sort((a, b) => (b.stats?.views || 0) - (a.stats?.views || 0))
+        .slice(0, 6)
+        .map((d) => adminDocView(d, store)),
+    });
+  });
+
+  app.get('/api/admin/users', requireAdmin, (req, res) => {
+    const store = load();
+    const users = store.users
+      .slice()
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      .map((u) => adminUserView(u, store));
+    res.json({ users, total: users.length });
+  });
+
+  app.patch('/api/admin/users/:id', requireAdmin, (req, res) => {
+    const store = load();
+    const target = store.users.find((u) => u.id === req.params.id);
+    if (!target) return res.status(404).json({ error: 'User not found.' });
+    const body = req.body || {};
+
+    if (body.plan !== undefined) {
+      if (!['free', 'plus'].includes(body.plan)) return res.status(400).json({ error: 'Plan must be free or plus.' });
+      target.plan = body.plan;
+      target.planSince = body.plan === 'plus' ? target.planSince || new Date().toISOString() : null;
+    }
+
+    if (body.role !== undefined) {
+      if (!['user', 'admin'].includes(body.role)) return res.status(400).json({ error: 'Role must be user or admin.' });
+      if (body.role === 'user' && isAdmin(target)) {
+        if (target.id === req.user.id) return res.status(400).json({ error: "You can't remove your own administrator access." });
+        if (store.users.filter(isAdmin).length <= 1) return res.status(400).json({ error: 'At least one administrator must remain.' });
+      }
+      target.role = body.role;
+    }
+
+    if (body.name !== undefined) {
+      const name = String(body.name).trim().slice(0, 60);
+      if (name) target.name = name;
+    }
+
+    if (body.resetAiUsage === true) {
+      store.usage = store.usage.filter((u) => u.userId !== target.id);
+    }
+
+    save();
+    res.json({ user: adminUserView(target, store) });
+  });
+
+  app.post('/api/admin/users/:id/password', requireAdmin, (req, res) => {
+    const store = load();
+    const target = store.users.find((u) => u.id === req.params.id);
+    if (!target) return res.status(404).json({ error: 'User not found.' });
+    const password = String(req.body?.password || '');
+    if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
+    const { salt, hash } = hashPassword(password);
+    target.salt = salt;
+    target.passwordHash = hash;
+    // Sign the user out everywhere except this admin's current session when changing their own password.
+    const myToken = parseCookies(req.headers.cookie).ev_session;
+    store.sessions = store.sessions.filter((s) => s.userId !== target.id || (target.id === req.user.id && s.token === myToken));
+    save();
+    res.json({ ok: true, user: adminUserView(target, store) });
+  });
+
+  app.delete('/api/admin/users/:id', requireAdmin, (req, res) => {
+    const store = load();
+    const target = store.users.find((u) => u.id === req.params.id);
+    if (!target) return res.status(404).json({ error: 'User not found.' });
+    if (target.id === req.user.id) return res.status(400).json({ error: "You can't delete your own account." });
+    if (isAdmin(target) && store.users.filter(isAdmin).length <= 1) {
+      return res.status(400).json({ error: 'At least one administrator must remain.' });
+    }
+    const owned = store.documents.filter((d) => d.uploadedBy === target.id).map((d) => d.id);
+    deleteDocCascade(store, owned);
+    store.saves = store.saves.filter((s) => s.userId !== target.id);
+    store.progress = store.progress.filter((p) => p.userId !== target.id);
+    store.highlights = store.highlights.filter((h) => h.userId !== target.id);
+    store.bookmarks = store.bookmarks.filter((b) => b.userId !== target.id);
+    store.usage = store.usage.filter((u) => u.userId !== target.id);
+    store.sessions = store.sessions.filter((s) => s.userId !== target.id);
+    store.users = store.users.filter((u) => u.id !== target.id);
+    save();
+    res.json({ ok: true, deletedDocuments: owned.length });
+  });
+
+  app.get('/api/admin/docs', requireAdmin, (req, res) => {
+    const store = load();
+    const documents = store.documents
+      .slice()
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+      .map((d) => adminDocView(d, store));
+    res.json({ documents, total: documents.length, categories: CATEGORIES });
+  });
+
+  app.post('/api/admin/docs', requireAdmin, (req, res) => {
+    const store = load();
+    const body = req.body || {};
+    const title = String(body.title || '').trim().slice(0, 120);
+    if (title.length < 2) return res.status(400).json({ error: 'Give the document a title.' });
+    const pages = pagesFromInput(body);
+    if (!pages || pages.length === 0) return res.status(400).json({ error: 'Add some page content for the document.' });
+    if (pages.join(' ').length < 20) return res.status(400).json({ error: 'The document content is too short.' });
+    if (pages.join(' ').length > LIMITS.maxUploadBytes) return res.status(413).json({ error: 'That document is too large (12 MB limit).' });
+    const doc = {
+      id: newId('doc'),
+      title,
+      author: String(body.author || req.user.name).trim().slice(0, 80) || 'Unknown author',
+      category: findCategory(body.category),
+      description: String(body.description || pages[0].replace(/\s+/g, ' ')).trim().slice(0, 220),
+      tags: Array.isArray(body.tags)
+        ? body.tags.map((t) => String(t).trim().slice(0, 30)).filter(Boolean).slice(0, 12)
+        : String(body.tags || '')
+            .split(',')
+            .map((t) => t.trim().slice(0, 30))
+            .filter(Boolean)
+            .slice(0, 12),
+      cover: coverFor(title),
+      premium: !!body.premium,
+      pages,
+      createdAt: new Date().toISOString(),
+      uploadedBy: null,
+      stats: { views: 0, reads: 0, likes: 0 },
+      summary: null,
+      sourceKind: 'admin',
+    };
+    store.documents.push(doc);
+    save();
+    res.status(201).json({ doc: adminDocView(doc, store) });
+  });
+
+  app.patch('/api/admin/docs/:id', requireAdmin, (req, res) => {
+    const store = load();
+    const doc = store.documents.find((d) => d.id === req.params.id);
+    if (!doc) return res.status(404).json({ error: 'Document not found.' });
+    const body = req.body || {};
+    if (body.title !== undefined) {
+      const title = String(body.title).trim().slice(0, 120);
+      if (title.length < 2) return res.status(400).json({ error: 'Give the document a title.' });
+      doc.title = title;
+      if (!body.cover) doc.cover = coverFor(title);
+    }
+    if (body.author !== undefined) doc.author = String(body.author).trim().slice(0, 80) || doc.author;
+    if (body.category !== undefined) doc.category = findCategory(body.category);
+    if (body.description !== undefined) doc.description = String(body.description).trim().slice(0, 220);
+    if (body.premium !== undefined) doc.premium = !!body.premium;
+    if (body.tags !== undefined) {
+      doc.tags = Array.isArray(body.tags)
+        ? body.tags.map((t) => String(t).trim().slice(0, 30)).filter(Boolean).slice(0, 12)
+        : String(body.tags)
+            .split(',')
+            .map((t) => t.trim().slice(0, 30))
+            .filter(Boolean)
+            .slice(0, 12);
+    }
+    if (body.pages !== undefined || body.text !== undefined) {
+      const pages = pagesFromInput(body);
+      if (!pages || pages.length === 0) return res.status(400).json({ error: 'A document needs at least one page of content.' });
+      if (pages.join(' ').length > LIMITS.maxUploadBytes) return res.status(413).json({ error: 'That document is too large (12 MB limit).' });
+      doc.pages = pages;
+      doc.summary = null;
+      delete doc.wordCount;
+      delete doc.minutes;
+    }
+    save();
+    res.json({ doc: adminDocView(doc, store) });
+  });
+
+  app.delete('/api/admin/docs/:id', requireAdmin, (req, res) => {
+    const store = load();
+    const doc = store.documents.find((d) => d.id === req.params.id);
+    if (!doc) return res.status(404).json({ error: 'Document not found.' });
+    deleteDocCascade(store, doc.id);
+    save();
+    res.json({ ok: true });
   });
 
   /* ---------- static client ---------- */
