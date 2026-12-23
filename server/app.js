@@ -135,6 +135,7 @@ function adminDocView(doc, store) {
     uploadedByEmail: owner ? owner.email : null,
     sourceKind: doc.sourceKind || null,
     summaryEngine: doc.summary?.engine || null,
+    pages: doc.pages || [],
   };
 }
 

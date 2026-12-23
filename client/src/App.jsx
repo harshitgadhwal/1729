@@ -9,6 +9,7 @@ import Upload from './pages/Upload.jsx';
 import Account from './pages/Account.jsx';
 import Plans from './pages/Plans.jsx';
 import Auth from './pages/Auth.jsx';
+import Admin from './pages/Admin.jsx';
 
 export const SessionCtx = createContext({
   user: null,
@@ -80,6 +81,7 @@ function Header() {
           <NavLink to="/library">Library</NavLink>
           <NavLink to="/upload">Upload</NavLink>
           <NavLink to="/plans">Plans</NavLink>
+          {user?.role === 'admin' && <NavLink to="/admin">Admin</NavLink>}
         </nav>
 
         <div className="header-actions">
@@ -88,11 +90,13 @@ function Header() {
               <button className="account-button" onClick={() => setMenuOpen((v) => !v)} aria-expanded={menuOpen}>
                 <span className="avatar" aria-hidden="true">{user.name.slice(0, 1).toUpperCase()}</span>
                 <span className="account-name">{user.name}</span>
+                {user.role === 'admin' && <span className="chip admin-chip">Admin</span>}
                 {user.plan === 'plus' && <span className="chip chip-plus">Plus</span>}
               </button>
               {menuOpen && (
                 <div className="menu-pop" role="menu">
                   <Link to="/account" role="menuitem">My library</Link>
+                  {user.role === 'admin' && <Link to="/admin" role="menuitem">Admin console</Link>}
                   <Link to="/upload" role="menuitem">Upload a document</Link>
                   <Link to="/plans" role="menuitem">{user.plan === 'plus' ? 'Manage plan' : 'Upgrade to Plus'}</Link>
                   <button
@@ -208,6 +212,7 @@ export default function App() {
               <Route path="/upload" element={<Upload />} />
               <Route path="/account" element={<Account />} />
               <Route path="/plans" element={<Plans />} />
+              <Route path="/admin" element={<Admin />} />
               <Route path="/login" element={<Auth mode="login" />} />
               <Route path="/signup" element={<Auth mode="signup" />} />
               <Route path="*" element={<NotFound />} />

@@ -29,6 +29,7 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
 
 export const get = (path, opts) => api(path, opts);
 export const post = (path, body, opts) => api(path, { ...opts, method: 'POST', body });
+export const patch = (path, body, opts) => api(path, { ...opts, method: 'PATCH', body });
 export const del = (path, opts) => api(path, { ...opts, method: 'DELETE' });
 
 export function engineLabel(engine, model) {
