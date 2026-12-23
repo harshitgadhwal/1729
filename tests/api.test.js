@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -252,6 +253,92 @@ test('uploading a PDF extracts its text', async () => {
   assert.equal(doc.status, 200);
   assert.ok(doc.json.doc.pages.join(' ').includes('extracts text from uploaded PDF files'));
   await call(jar, 'DELETE', `/api/docs/${up.json.doc.id}`);
+});
+
+/** Send a raw binary body to the streamed upload endpoint (like the browser's XHR upload). */
+async function callStream(jar, pathAndQuery, payload) {
+  const cookie = [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
+  const res = await fetch(BASE + pathAndQuery, {
+    method: 'POST',
+    headers: { 'content-type': 'application/octet-stream', ...(cookie ? { cookie } : {}) },
+    body: payload,
+  });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    /* non-JSON body */
+  }
+  return { status: res.status, json, text };
+}
+
+test('streamed upload stores text and PDF documents and enforces the 500 MB limit', async () => {
+  const { jar } = await signIn('demo@everread.ai', 'everread123');
+  const qs = (o) => new URLSearchParams(o).toString();
+
+  const streamed = await callStream(
+    jar,
+    `/api/upload/stream?${qs({
+      filename: 'stream-notes.md',
+      mime: 'text/markdown',
+      title: 'Streamed Field Notes',
+      author: 'Tester',
+      category: 'Education',
+    })}`,
+    '# Streamed Field Notes\n\nKelvin waves travel east along the equator with a period of about two months. Observers track them with anchored buoys.\n'
+  );
+  assert.equal(streamed.status, 201, streamed.text);
+  const streamedId = streamed.json.doc.id;
+  const stored = await call(jar, 'GET', `/api/docs/${streamedId}`);
+  assert.equal(stored.status, 200);
+  assert.equal(stored.json.userState.isOwner, true);
+  assert.ok(stored.json.doc.pages.join(' ').includes('Kelvin waves'));
+
+  const pdf = makePdf('Streamed PDF uploads are extracted just like JSON ones.');
+  const streamedPdf = await callStream(jar, `/api/upload/stream?${qs({ filename: 'streamed.pdf', mime: 'application/pdf' })}`, pdf);
+  assert.equal(streamedPdf.status, 201, streamedPdf.text);
+  const pdfDoc = await call(jar, 'GET', `/api/docs/${streamedPdf.json.doc.id}`);
+  assert.equal(pdfDoc.status, 200);
+  assert.ok(pdfDoc.json.doc.pages.join(' ').includes('Streamed PDF uploads'));
+
+  const anonymous = await callStream(newJar(), '/api/upload/stream?filename=x.txt', 'anonymous content should never be stored');
+  assert.equal(anonymous.status, 401);
+
+  // A declared Content-Length beyond 500 MB is rejected before the body is read.
+  const tooBig = await new Promise((resolve, reject) => {
+    const cookie = [...jar].map(([k, v]) => `${k}=${v}`).join('; ');
+    const req = http.request(`${BASE}/api/upload/stream?filename=huge.pdf`, {
+      method: 'POST',
+      headers: {
+        'content-length': String(501 * 1024 * 1024),
+        'content-type': 'application/octet-stream',
+        cookie,
+      },
+    });
+    req.setTimeout(10000, () => {
+      req.destroy();
+      reject(new Error('server did not reject the oversized upload in time'));
+    });
+    req.on('response', (res) => {
+      let body = '';
+      res.on('data', (c) => (body += c));
+      res.on('end', () => {
+        req.destroy();
+        resolve({ status: res.statusCode, body });
+      });
+    });
+    req.on('error', (err) => {
+      if (err.code === 'EPIPE' || err.code === 'ECONNRESET') return;
+      reject(err);
+    });
+    req.end();
+  });
+  assert.equal(tooBig.status, 413, tooBig.body);
+  assert.ok(tooBig.body.includes('500 MB'), tooBig.body);
+
+  await call(jar, 'DELETE', `/api/docs/${streamedId}`);
+  await call(jar, 'DELETE', `/api/docs/${streamedPdf.json.doc.id}`);
 });
 
 test('free plan previews Plus documents, enforces AI quota, then unlocks on upgrade', async () => {
