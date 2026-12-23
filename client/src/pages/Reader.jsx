@@ -74,8 +74,8 @@ export default function Reader() {
 
   const [theme, setTheme] = useState(() => loadPref('theme', 'paper'));
   const [fontSize, setFontSize] = useState(() => loadPref('font', 19));
-  const [tocOpen, setTocOpen] = useState(false);
-  const [panelOpen, setPanelOpen] = useState(true);
+  const [tocOpen, setTocOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 1100 : true));
+  const [panelOpen, setPanelOpen] = useState(() => (typeof window !== 'undefined' ? window.innerWidth >= 980 : true));
 
   const [selection, setSelection] = useState(null);
   const [tab, setTab] = useState(params.get('ai') || 'ask');
