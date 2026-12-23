@@ -115,7 +115,7 @@ export default function Account() {
           <p className="muted">
             {isPlus
               ? 'Every document unlocked, unlimited AI actions and up to 50 uploads.'
-              : `${plan.freeAiDaily} AI actions a day, 3 uploads, free documents with a 3-page preview of Plus titles.`}
+              : `${plan.freeAiDaily} AI actions a day, 3 uploads, free documents with a page-1 preview of Plus titles.`}
           </p>
           <p className="small muted">
             AI actions used today: <strong>{plan.aiUsedToday}</strong>{isPlus ? ' (unlimited)' : ` of ${plan.freeAiDaily}`} ·

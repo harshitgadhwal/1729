@@ -12,7 +12,7 @@ const PLANS = [
     blurb: 'Everything you need to start reading with an AI companion.',
     features: [
       'Free documents in full',
-      '3-page preview of every Plus document',
+      'Page-1 preview of every Plus document',
       '5 AI actions per day (summaries, cited answers, study cards, passage help)',
       '3 uploads with automatic AI indexing',
       'Highlights, bookmarks and reading progress',

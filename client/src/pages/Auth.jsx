@@ -5,7 +5,7 @@ import { useSession, useToast } from '../App.jsx';
 
 const DEMO = [
   { label: 'Demo Plus reader', email: 'demo@everread.ai', password: 'everread123', hint: 'Every document unlocked, unlimited AI' },
-  { label: 'Demo Free reader', email: 'free@everread.ai', password: 'free1234', hint: '5 AI actions a day, 3-page previews' },
+  { label: 'Demo Free reader', email: 'free@everread.ai', password: 'free1234', hint: '5 AI actions a day, page-1 previews of Plus titles' },
 ];
 
 export default function Auth({ mode }) {
