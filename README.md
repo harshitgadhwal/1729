@@ -36,3 +36,13 @@ State is stored in `data/store.json` (override with `DATA_DIR`). The file is see
 ## Stack
 
 Node 22+/26 (Alpine image), Express 5 API, Vite 8 + React 19 client served by the same server on `0.0.0.0:$PORT`.
+
+## Admin console
+
+The site owner account is an administrator with full control at `/admin`:
+
+| Who | Email | Password | Role |
+| --- | --- | --- | --- |
+| Owner admin | `harshitgadhwal2025@gmail.com` | `EverreadAdmin2026` (override with `ADMIN_PASSWORD`) | Admin · Plus |
+
+The admin console lets you change any user's plan (Free/Plus) or role, reset passwords, reset daily AI usage, delete users (with their uploads), create/edit/delete documents, and view site-wide stats. `ADMIN_EMAIL` and `ADMIN_PASSWORD` environment variables let you point the seeded admin at another account or password. All `/api/admin/*` routes return `401` to guests and `403` to non-admins, and the last remaining administrator cannot be demoted or deleted.
