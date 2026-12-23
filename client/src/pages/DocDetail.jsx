@@ -151,7 +151,8 @@ export default function DocDetail() {
           </div>
           {locked && (
             <p className="muted small">
-              Free preview: pages 1–{doc.previewPages}. Plus readers get all {doc.totalPages} pages plus AI tools over the full text.
+              Free preview: {doc.previewPages === 1 ? 'page 1' : `pages 1–${doc.previewPages}`} of {doc.totalPages}. Plus
+              readers get every page plus AI tools over the full text.
             </p>
           )}
         </div>

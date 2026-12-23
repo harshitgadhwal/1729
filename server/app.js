@@ -29,7 +29,7 @@ const ROOT = path.resolve(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
 
 export const LIMITS = {
-  previewPages: 3,
+  previewPages: 1,
   freeAiDaily: Number(process.env.FREE_AI_DAILY || 5),
   freeUploads: Number(process.env.FREE_UPLOADS || 3),
   plusUploads: 50,
