@@ -6,6 +6,10 @@ import { seedDocuments, seedUsers } from './seed.js';
 const DATA_DIR = process.env.DATA_DIR || path.resolve(process.cwd(), 'data');
 const FILE = path.join(DATA_DIR, 'store.json');
 
+/** The site owner's account gets the admin role and full control of the app. */
+export const ADMIN_EMAIL = String(process.env.ADMIN_EMAIL || 'harshitgadhwal2025@gmail.com').trim().toLowerCase();
+export const ADMIN_DEFAULT_PASSWORD = process.env.ADMIN_PASSWORD || 'EverreadAdmin2026';
+
 const EMPTY = {
   users: [],
   sessions: [],
@@ -38,7 +42,46 @@ export function load() {
     data = structuredClone(EMPTY);
   }
   if (!data.documents || data.documents.length === 0) seed(data);
+  if (ensureAdmin(data)) save();
   return data;
+}
+
+/**
+ * Guarantees the owner's admin account exists and every user has a role.
+ * Runs on every cold start so existing stores are upgraded too.
+ * Returns true when the store was modified.
+ */
+function ensureAdmin(store) {
+  let changed = false;
+  store.users = store.users || [];
+  for (const u of store.users) {
+    if (!u.role) {
+      u.role = 'user';
+      changed = true;
+    }
+  }
+  let admin = store.users.find((u) => u.email === ADMIN_EMAIL);
+  if (!admin) {
+    const { salt, hash } = hashPassword(ADMIN_DEFAULT_PASSWORD);
+    admin = {
+      id: newId('usr'),
+      email: ADMIN_EMAIL,
+      name: 'Harshit Gadhwal',
+      salt,
+      passwordHash: hash,
+      plan: 'plus',
+      planSince: new Date().toISOString(),
+      role: 'admin',
+      createdAt: new Date().toISOString(),
+    };
+    store.users.push(admin);
+    changed = true;
+    console.log(`[db] admin account ready for ${ADMIN_EMAIL}`);
+  } else if (admin.role !== 'admin') {
+    admin.role = 'admin';
+    changed = true;
+  }
+  return changed;
 }
 
 export function save() {
@@ -88,6 +131,7 @@ function seed(store) {
       passwordHash: hash,
       plan: u.plan || 'free',
       planSince: u.plan && u.plan !== 'free' ? daysAgo(12) : null,
+      role: 'user',
       createdAt: daysAgo(20),
     });
   }
