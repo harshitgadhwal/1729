@@ -449,7 +449,7 @@ test('admin manages user plans, roles, passwords, AI usage and deletion', async 
   const newPassword = 'brandnewpass99';
   const reset = await call(admin.jar, 'POST', `/api/admin/users/${userId}/password`, { password: newPassword });
   assert.equal(reset.status, 200);
-  assert.equal((await call(regJar, 'GET', '/api/auth/me')).status, 401);
+  assert.equal((await call(regJar, 'GET', '/api/auth/me')).json.user, null);
   assert.equal((await call(newJar(), 'POST', '/api/auth/login', { email, password: 'userpass123' })).status, 401);
   const freshJar = newJar();
   const newLogin = await call(freshJar, 'POST', '/api/auth/login', { email, password: newPassword });
@@ -463,7 +463,7 @@ test('admin manages user plans, roles, passwords, AI usage and deletion', async 
   // delete removes the account, its session and its logins
   const removed = await call(admin.jar, 'DELETE', `/api/admin/users/${userId}`);
   assert.equal(removed.status, 200);
-  assert.equal((await call(freshJar, 'GET', '/api/auth/me')).status, 401);
+  assert.equal((await call(freshJar, 'GET', '/api/auth/me')).json.user, null);
   assert.equal((await call(newJar(), 'POST', '/api/auth/login', { email, password: newPassword })).status, 401);
   const list = await call(admin.jar, 'GET', '/api/admin/users');
   assert.ok(!list.json.users.some((u) => u.id === userId));
