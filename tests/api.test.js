@@ -346,7 +346,7 @@ test('guests are asked to sign in and bad credentials are rejected', async () =>
 /* ------------------------------------------------------------------ */
 
 const ADMIN_TEST_EMAIL = (process.env.ADMIN_EMAIL || 'harshitgadhwal2025@gmail.com').toLowerCase();
-const ADMIN_TEST_PASSWORD = process.env.ADMIN_PASSWORD || 'EverreadAdmin!23';
+const ADMIN_TEST_PASSWORD = process.env.ADMIN_PASSWORD || 'EverreadAdmin2026';
 
 test('the owner account is seeded as admin and admin APIs lock out guests and regular users', async () => {
   // anonymous requests are rejected everywhere under /api/admin
