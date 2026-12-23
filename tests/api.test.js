@@ -139,7 +139,7 @@ test('reader keeps progress, highlights and bookmarks across requests', async ()
   assert.equal(first.json.doc.pages.length, first.json.doc.totalPages);
   assert.equal(first.json.canUseAI, true);
 
-  const passage = first.json.doc.pages[0].slice(0, 60);
+  const passage = first.json.doc.pages[0].slice(0, 60).trim();
   const progress = await call(jar, 'POST', '/api/docs/doc_quiet_engine/progress', { page: 2 });
   assert.ok(progress.status < 300);
   const hl = await call(jar, 'POST', '/api/docs/doc_quiet_engine/highlights', { text: passage, page: 1, color: 'yellow' });
@@ -221,7 +221,7 @@ test('uploading a text document indexes it and enables grounded AI', async () =>
   });
   assert.equal(up.status, 201, up.text);
   const id = up.json.doc.id;
-  assert.ok(id.startsWith('doc_'));
+  assert.ok(id.startsWith('up_'), `expected an uploaded-doc id, got ${id}`);
   assert.ok(up.json.doc.pageCount >= 1);
 
   const doc = await call(jar, 'GET', `/api/docs/${id}`);

@@ -290,9 +290,13 @@ export function createApp() {
     const highlights = user ? userHighlights(user.id, doc.id) : [];
     const bookmarks = user ? userBookmarks(user.id, doc.id) : [];
     const isOwner = !!user && doc.uploadedBy === user.id;
+    const view = docView(doc, user);
+    const fullAccess = canReadFull(doc, user);
+    const canUseAI =
+      !!user && fullAccess && (user.plan === 'plus' || aiUsageToday(user.id) < LIMITS.freeAiDaily);
 
     res.json({
-      doc: docView(doc, user),
+      doc: view,
       userState: {
         saved,
         isOwner,
@@ -301,7 +305,7 @@ export function createApp() {
         bookmarks: bookmarks.map((b) => b.page),
       },
       ai: ai.aiStatus(),
-      canUseAI: !!user,
+      canUseAI,
       aiUsedToday: user ? aiUsageToday(user.id) : 0,
       aiLimit: user && user.plan !== 'plus' ? LIMITS.freeAiDaily : null,
       related: searchDocuments('', doc.category).filter((d) => d.id !== doc.id).slice(0, 3).map(publicDoc),
