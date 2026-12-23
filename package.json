@@ -1,0 +1,27 @@
+{
+  "name": "everread",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Everread — a Scribd-style reading and document platform with an AI reading companion.",
+  "scripts": {
+    "build": "vite build",
+    "start": "node server/index.js",
+    "dev": "node server/index.js",
+    "test": "node --test tests/"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "pdfjs-dist": "^4.10.38",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^6.28.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^5.4.11"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
