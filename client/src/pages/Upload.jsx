@@ -35,7 +35,7 @@ export default function Upload() {
         <div className="auth-like-card">
           <h1>Sign in to upload</h1>
           <p className="muted">
-            Uploads belong to your library, so Everread needs an account. Create one free — the Free plan includes 3 uploads.
+            Uploads belong to your library, so Infinishelf needs an account. Create one free — the Free plan includes 3 uploads.
           </p>
           <div className="detail-actions">
             <Link className="btn btn-primary" to="/login?next=/upload">Sign in</Link>
@@ -96,7 +96,7 @@ export default function Upload() {
         <div>
           <h1>Upload a document</h1>
           <p className="muted">
-            PDF, Markdown or text. Everread extracts the pages, then generates a summary, key points and topic tags — so the
+            PDF, Markdown or text. Infinishelf extracts the pages, then generates a summary, key points and topic tags — so the
             document is immediately searchable, readable and askable.
           </p>
         </div>

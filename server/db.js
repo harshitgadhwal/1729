@@ -8,7 +8,7 @@ const FILE = path.join(DATA_DIR, 'store.json');
 
 /** The site owner's account gets the admin role and full control of the app. */
 export const ADMIN_EMAIL = String(process.env.ADMIN_EMAIL || 'harshitgadhwal2025@gmail.com').trim().toLowerCase();
-export const ADMIN_DEFAULT_PASSWORD = process.env.ADMIN_PASSWORD || 'EverreadAdmin2026';
+export const ADMIN_DEFAULT_PASSWORD = process.env.ADMIN_PASSWORD || 'InfinishelfAdmin2026';
 
 const EMPTY = {
   users: [],
@@ -136,7 +136,7 @@ function seed(store) {
     });
   }
   // give the demo reader some history so recommendations have a signal
-  const demo = store.users.find((u) => u.email === 'demo@everread.ai');
+  const demo = store.users.find((u) => u.email === 'demo@infinishelf.ai');
   if (demo) {
     const [d1, d2] = store.documents;
     if (d1) store.saves.push({ userId: demo.id, docId: d1.id, createdAt: daysAgo(4) });

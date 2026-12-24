@@ -10,8 +10,8 @@ const app = createApp();
 
 const server = app.listen(PORT, HOST, () => {
   const ai = aiStatus();
-  console.log(`[everread] listening on http://${HOST}:${PORT}`);
-  console.log(`[everread] AI engine: ${ai.engine}${ai.model ? ` (${ai.model})` : ''}`);
+  console.log(`[infinishelf] listening on http://${HOST}:${PORT}`);
+  console.log(`[infinishelf] AI engine: ${ai.engine}${ai.model ? ` (${ai.model})` : ''}`);
 });
 
 function shutdown() {

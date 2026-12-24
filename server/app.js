@@ -662,7 +662,7 @@ export function createApp() {
     const declared = Number(req.headers['content-length']);
     if (Number.isFinite(declared) && declared > LIMITS.maxUploadBytes) return tooLarge();
 
-    const tmpPath = path.join(os.tmpdir(), `everread-upload-${crypto.randomBytes(8).toString('hex')}`);
+    const tmpPath = path.join(os.tmpdir(), `infinishelf-upload-${crypto.randomBytes(8).toString('hex')}`);
     try {
       let size;
       try {

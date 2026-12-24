@@ -1,5 +1,5 @@
 /**
- * Everread AI layer.
+ * Infinishelf AI layer.
  *
  * Two engines:
  *  - "provider": any OpenAI-compatible chat model, enabled when an API key is
@@ -33,7 +33,7 @@ export function aiStatus() {
   const cfg = providerConfig();
   return cfg
     ? { engine: 'provider', provider: cfg.name, model: cfg.model, configuredWith: cfg.env }
-    : { engine: 'local', provider: null, model: 'everread-local-v1' };
+    : { engine: 'local', provider: null, model: 'infinishelf-local-v1' };
 }
 
 export function activeEngine() {
@@ -89,11 +89,11 @@ async function runAI(localFn, providerFn) {
     } catch (err) {
       console.warn('[ai] provider failed, using local engine:', err.message);
       const out = await localFn();
-      return { ...out, engine: 'local', model: 'everread-local-v1', fallbackReason: err.message };
+      return { ...out, engine: 'local', model: 'infinishelf-local-v1', fallbackReason: err.message };
     }
   }
   const out = await localFn();
-  return { ...out, engine: 'local', model: 'everread-local-v1' };
+  return { ...out, engine: 'local', model: 'infinishelf-local-v1' };
 }
 
 /* ------------------------------------------------------------------ */
@@ -266,7 +266,7 @@ function summarizeLocal(doc) {
 
 async function summarizeProvider(doc) {
   const system =
-    "You are Everread's reading companion. Summarise the document for a busy reader. Reply with JSON only: {\"summary\": string (3-5 sentences, neutral, no markdown), \"keyPoints\": string[] (3-5 specific takeaways, each under 22 words), \"tags\": string[] (3-6 short topical tags)}.";
+    "You are Infinishelf's reading companion. Summarise the document for a busy reader. Reply with JSON only: {\"summary\": string (3-5 sentences, neutral, no markdown), \"keyPoints\": string[] (3-5 specific takeaways, each under 22 words), \"tags\": string[] (3-6 short topical tags)}.";
   const user = `Title: ${doc.title}\nAuthor: ${doc.author}\nCategory: ${doc.category}\n\n${buildContext(doc, 12000)}`;
   const { data } = await callModel(system, user, { maxTokens: 700 });
   const summary = String(data.summary || '').trim();
@@ -318,7 +318,7 @@ function askLocal(doc, question, history = []) {
 
 async function askProvider(doc, question, history) {
   const system =
-    "You are Everread's reading companion. Answer ONLY from the supplied document context and cite the page numbers you used. If the context does not answer the question, say so plainly. Reply with JSON only: {\"answer\": string (concise, plain text, may include short bullets), \"citations\": [{\"page\": number, \"snippet\": string (under 25 words from that page)}]}.";
+    "You are Infinishelf's reading companion. Answer ONLY from the supplied document context and cite the page numbers you used. If the context does not answer the question, say so plainly. Reply with JSON only: {\"answer\": string (concise, plain text, may include short bullets), \"citations\": [{\"page\": number, \"snippet\": string (under 25 words from that page)}]}.";
   const convo = history
     .filter((m) => m && (m.role === 'user' || m.role === 'assistant'))
     .slice(-4)
@@ -391,7 +391,7 @@ function explainLocal(text, mode) {
 
 async function explainProvider(text, mode) {
   const system =
-    "You are Everread's reading companion. " +
+    "You are Infinishelf's reading companion. " +
     (MODE_PROMPTS[mode] || MODE_PROMPTS.explain) +
     ' Reply with JSON only: {"output": string (plain text, no markdown headings)}.';
   const { data } = await callModel(system, `Passage:\n"""${text.slice(0, 4000)}"""`, { maxTokens: 600 });
@@ -459,7 +459,7 @@ function flashcardsLocal(doc, count = 6) {
 }
 
 async function flashcardsProvider(doc, count = 6) {
-  const system = `You are Everread's study coach. Create up to ${count} study cards that test understanding (not trivia), grounded strictly in the document. Reply with JSON only: {"cards": [{"question": string, "answer": string (under 28 words), "page": number, "kind": "concept"|"cloze"|"recall"}]}.`;
+  const system = `You are Infinishelf's study coach. Create up to ${count} study cards that test understanding (not trivia), grounded strictly in the document. Reply with JSON only: {"cards": [{"question": string, "answer": string (under 28 words), "page": number, "kind": "concept"|"cloze"|"recall"}]}.`;
   const { data } = await callModel(system, `Document: ${doc.title}\n\n${buildContext(doc, 10000)}`, { maxTokens: 900 });
   const cards = Array.isArray(data.cards)
     ? data.cards
@@ -528,7 +528,7 @@ async function discoverProvider(profileDocIds, readIds) {
     ? signalDocs.map((d) => `- ${d.title} (${d.category})`).join('\n')
     : '(no reading history yet — pick broadly appealing starters)';
   const system =
-    'You are Everread\'s discovery editor. Choose the 3 best next reads for this reader from the candidates. Reply with JSON only: {"picks": [{"id": string, "reason": string (under 18 words, speaks to this reader)}]}.';
+    'You are Infinishelf\'s discovery editor. Choose the 3 best next reads for this reader from the candidates. Reply with JSON only: {"picks": [{"id": string, "reason": string (under 18 words, speaks to this reader)}]}.';
   const { data } = await callModel(
     system,
     `READER HISTORY:\n${profile}\n\nCANDIDATES:\n${candidates}`,

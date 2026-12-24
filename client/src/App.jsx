@@ -50,7 +50,7 @@ function Header() {
   return (
     <header className="site-header">
       <div className="header-inner">
-        <Link to="/" className="brand" aria-label="Everread home">
+        <Link to="/" className="brand" aria-label="Infinishelf home">
           <span className="brand-mark" aria-hidden="true">
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v15H6.5A2.5 2.5 0 0 0 4 20.5z" />
@@ -58,7 +58,7 @@ function Header() {
               <path d="M9.5 7.5h6M9.5 11h4" />
             </svg>
           </span>
-          <span className="brand-name">Everread</span>
+          <span className="brand-name">Infinishelf</span>
         </Link>
 
         <form className="header-search" onSubmit={submit} role="search">
@@ -135,7 +135,7 @@ function Footer() {
       <div className="footer-inner">
         <div>
           <div className="brand brand-footer">
-            <span className="brand-name">Everread</span>
+            <span className="brand-name">Infinishelf</span>
           </div>
           <p className="footer-tag">Read anything. Understand everything with an AI reading companion.</p>
         </div>
@@ -164,7 +164,7 @@ function Footer() {
         </div>
       </div>
       <div className="footer-bottom">
-        <span>© {new Date().getFullYear()} Everread</span>
+        <span>© {new Date().getFullYear()} Infinishelf</span>
         <span>Documents are original demo content · demo billing only</span>
       </div>
     </footer>

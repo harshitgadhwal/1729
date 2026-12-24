@@ -158,7 +158,7 @@ export default function Admin() {
     return (
       <div className="page narrow center-page">
         <h1>Admin console</h1>
-        <p className="muted">Sign in with the administrator account to manage Everread.</p>
+        <p className="muted">Sign in with the administrator account to manage Infinishelf.</p>
         <Link className="btn btn-primary" to="/login">Sign in</Link>
       </div>
     );

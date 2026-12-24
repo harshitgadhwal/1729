@@ -4,8 +4,8 @@ import { post } from '../api.js';
 import { useSession, useToast } from '../App.jsx';
 
 const DEMO = [
-  { label: 'Demo Plus reader', email: 'demo@everread.ai', password: 'everread123', hint: 'Every document unlocked, unlimited AI' },
-  { label: 'Demo Free reader', email: 'free@everread.ai', password: 'free1234', hint: '5 AI actions a day, page-1 previews of Plus titles' },
+  { label: 'Demo Plus reader', email: 'demo@infinishelf.ai', password: 'infinishelf123', hint: 'Every document unlocked, unlimited AI' },
+  { label: 'Demo Free reader', email: 'free@infinishelf.ai', password: 'free1234', hint: '5 AI actions a day, page-1 previews of Plus titles' },
 ];
 
 export default function Auth({ mode }) {
@@ -62,7 +62,7 @@ export default function Auth({ mode }) {
   return (
     <div className="auth-page">
       <div className="auth-card">
-        <span className="eyebrow">Everread</span>
+        <span className="eyebrow">Infinishelf</span>
         <h1>{isLogin ? 'Welcome back' : 'Start reading with AI'}</h1>
         <p className="muted">
           {isLogin
@@ -108,7 +108,7 @@ export default function Auth({ mode }) {
 
         <p className="switch-line">
           {isLogin ? (
-            <>New to Everread? <Link to={`/signup?next=${encodeURIComponent(next)}`}>Create a free account</Link></>
+            <>New to Infinishelf? <Link to={`/signup?next=${encodeURIComponent(next)}`}>Create a free account</Link></>
           ) : (
             <>Already have an account? <Link to={`/login?next=${encodeURIComponent(next)}`}>Sign in</Link></>
           )}

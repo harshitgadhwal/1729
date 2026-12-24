@@ -214,7 +214,7 @@ The point is not to study more but to study in a way that leaves evidence. Famil
 
 export function seedUsers() {
   return [
-    { email: 'demo@everread.ai', name: 'Demo Reader', password: 'everread123', plan: 'plus' },
-    { email: 'free@everread.ai', name: 'Free Reader', password: 'free1234', plan: 'free' },
+    { email: 'demo@infinishelf.ai', name: 'Demo Reader', password: 'infinishelf123', plan: 'plus' },
+    { email: 'free@infinishelf.ai', name: 'Free Reader', password: 'free1234', plan: 'free' },
   ];
 }

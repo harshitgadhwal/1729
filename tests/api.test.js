@@ -1,5 +1,5 @@
 /**
- * End-to-end API regression tests for Everread.
+ * End-to-end API regression tests for Infinishelf.
  * Boots the real server on a random port with a throwaway DATA_DIR and drives the
  * same HTTP endpoints the web client uses. AI keys are cleared so the local
  * reading-companion engine is exercised deterministically.
@@ -81,7 +81,7 @@ function makePdf(text) {
 }
 
 before(async () => {
-  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'everread-test-'));
+  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'infinishelf-test-'));
   const env = { ...process.env, PORT: String(PORT), DATA_DIR: dataDir, NODE_ENV: 'test' };
   for (const k of ['AI_API_KEY', 'OPENAI_API_KEY', 'GROQ_API_KEY', 'OPENROUTER_API_KEY']) delete env[k];
   child = spawn(process.execPath, ['server/index.js'], { cwd: ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -133,7 +133,7 @@ test('catalog serves paginated documents, categories and ranked search', async (
 });
 
 test('reader keeps progress, highlights and bookmarks across requests', async () => {
-  const { jar } = await signIn('demo@everread.ai', 'everread123');
+  const { jar } = await signIn('demo@infinishelf.ai', 'infinishelf123');
   const first = await call(jar, 'GET', '/api/docs/doc_quiet_engine');
   assert.equal(first.status, 200);
   assert.equal(first.json.doc.locked, false);
@@ -162,7 +162,7 @@ test('reader keeps progress, highlights and bookmarks across requests', async ()
 });
 
 test('AI companion: summary, cited Q&A, selection tools and study cards', async () => {
-  const { jar } = await signIn('demo@everread.ai', 'everread123');
+  const { jar } = await signIn('demo@infinishelf.ai', 'infinishelf123');
   const doc = await call(jar, 'GET', '/api/docs/doc_quiet_engine');
   const passage = doc.json.doc.pages[0].slice(0, 240);
 
@@ -194,7 +194,7 @@ test('AI companion: summary, cited Q&A, selection tools and study cards', async 
 });
 
 test('discover returns personalised picks with reasons', async () => {
-  const { jar } = await signIn('demo@everread.ai', 'everread123');
+  const { jar } = await signIn('demo@infinishelf.ai', 'infinishelf123');
   const res = await call(jar, 'GET', '/api/discover');
   assert.equal(res.status, 200);
   assert.equal(res.json.engine, 'local');
@@ -206,7 +206,7 @@ test('discover returns personalised picks with reasons', async () => {
 });
 
 test('uploading a text document indexes it and enables grounded AI', async () => {
-  const { jar } = await signIn('demo@everread.ai', 'everread123');
+  const { jar } = await signIn('demo@infinishelf.ai', 'infinishelf123');
   const text = [
     '# Field Notes on Tide Pools',
     'Tide pools are small windows into the ocean. Twice a day the sea retreats and leaves behind pools of seawater among the rocks.',
@@ -241,8 +241,8 @@ test('uploading a text document indexes it and enables grounded AI', async () =>
 });
 
 test('uploading a PDF extracts its text', async () => {
-  const { jar } = await signIn('demo@everread.ai', 'everread123');
-  const pdf = makePdf('Everread extracts text from uploaded PDF files reliably.');
+  const { jar } = await signIn('demo@infinishelf.ai', 'infinishelf123');
+  const pdf = makePdf('Infinishelf extracts text from uploaded PDF files reliably.');
   const up = await call(jar, 'POST', '/api/upload', {
     filename: 'extraction-check.pdf',
     mime: 'application/pdf',
@@ -274,7 +274,7 @@ async function callStream(jar, pathAndQuery, payload) {
 }
 
 test('streamed upload stores text and PDF documents and enforces the 500 MB limit', async () => {
-  const { jar } = await signIn('demo@everread.ai', 'everread123');
+  const { jar } = await signIn('demo@infinishelf.ai', 'infinishelf123');
   const qs = (o) => new URLSearchParams(o).toString();
 
   const streamed = await callStream(
@@ -342,7 +342,7 @@ test('streamed upload stores text and PDF documents and enforces the 500 MB limi
 });
 
 test('free plan previews Plus documents, enforces AI quota, then unlocks on upgrade', async () => {
-  const { jar } = await signIn('free@everread.ai', 'free1234');
+  const { jar } = await signIn('free@infinishelf.ai', 'free1234');
   const locked = await call(jar, 'GET', '/api/docs/doc_sleep_architect');
   assert.equal(locked.status, 200);
   assert.equal(locked.json.doc.locked, true);
@@ -424,7 +424,7 @@ test('guests are asked to sign in and bad credentials are rejected', async () =>
   assert.equal(ask.json.code, 'auth_required');
   const save = await call(jar, 'POST', '/api/docs/doc_quiet_engine/save');
   assert.equal(save.status, 401);
-  const bad = await call(jar, 'POST', '/api/auth/login', { email: 'demo@everread.ai', password: 'wrong-password' });
+  const bad = await call(jar, 'POST', '/api/auth/login', { email: 'demo@infinishelf.ai', password: 'wrong-password' });
   assert.equal(bad.status, 401);
 });
 
@@ -433,7 +433,7 @@ test('guests are asked to sign in and bad credentials are rejected', async () =>
 /* ------------------------------------------------------------------ */
 
 const ADMIN_TEST_EMAIL = (process.env.ADMIN_EMAIL || 'harshitgadhwal2025@gmail.com').toLowerCase();
-const ADMIN_TEST_PASSWORD = process.env.ADMIN_PASSWORD || 'EverreadAdmin2026';
+const ADMIN_TEST_PASSWORD = process.env.ADMIN_PASSWORD || 'InfinishelfAdmin2026';
 
 test('the owner account is seeded as admin and admin APIs lock out guests and regular users', async () => {
   // anonymous requests are rejected everywhere under /api/admin
@@ -453,7 +453,7 @@ test('the owner account is seeded as admin and admin APIs lock out guests and re
   }
 
   // a regular account is locked out
-  const demo = await signIn('demo@everread.ai', 'everread123');
+  const demo = await signIn('demo@infinishelf.ai', 'infinishelf123');
   assert.equal(demo.user.role, 'user');
   const denied = await call(demo.jar, 'GET', '/api/admin/overview');
   assert.equal(denied.status, 403);
@@ -484,7 +484,7 @@ test('the owner account is seeded as admin and admin APIs lock out guests and re
 
   const users = await call(admin.jar, 'GET', '/api/admin/users');
   assert.equal(users.status, 200);
-  const demoRow = users.json.users.find((u) => u.email === 'demo@everread.ai');
+  const demoRow = users.json.users.find((u) => u.email === 'demo@infinishelf.ai');
   assert.ok(demoRow && typeof demoRow.uploads === 'number' && typeof demoRow.aiUsedToday === 'number');
 
   const adminDocs = await call(admin.jar, 'GET', '/api/admin/docs');
@@ -559,7 +559,7 @@ test('admin manages user plans, roles, passwords, AI usage and deletion', async 
 
 test('admin creates, edits and deletes documents that appear in the public catalog', async () => {
   const admin = await signIn(ADMIN_TEST_EMAIL, ADMIN_TEST_PASSWORD);
-  const reader = await signIn('demo@everread.ai', 'everread123');
+  const reader = await signIn('demo@infinishelf.ai', 'infinishelf123');
   const guest = newJar();
 
   // validation and authz on writes

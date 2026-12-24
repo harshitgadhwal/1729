@@ -47,7 +47,7 @@ export default function Home() {
           <span className="eyebrow">Documents + an AI reading companion</span>
           <h1>Read anything.<br />Understand everything.</h1>
           <p className="hero-sub">
-            Everread is a library of documents, essays and stories — with an AI that summarises what you open,
+            Infinishelf is a library of documents, essays and stories — with an AI that summarises what you open,
             answers questions with page citations, and turns what you read into study cards.
           </p>
           <form className="hero-search" onSubmit={submit} role="search">
@@ -170,7 +170,7 @@ export default function Home() {
         <div>
           <h2>Bring your own PDFs</h2>
           <p className="section-sub">
-            Upload a PDF, Markdown or text file. Everread extracts the pages, indexes them and generates the summary,
+            Upload a PDF, Markdown or text file. Infinishelf extracts the pages, indexes them and generates the summary,
             key points and study cards automatically.
           </p>
         </div>

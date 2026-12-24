@@ -1,4 +1,4 @@
-# Everread
+# Infinishelf
 
 A Scribd-style reading and document platform with an AI reading companion.
 
@@ -19,8 +19,8 @@ The AI layer picks an engine at startup:
 
 | Account | Password | Plan |
 | --- | --- | --- |
-| `demo@everread.ai` | `everread123` | Plus |
-| `free@everread.ai` | `free1234` | Free |
+| `demo@infinishelf.ai` | `infinishelf123` | Plus |
+| `free@infinishelf.ai` | `free1234` | Free |
 
 ## Run locally
 
@@ -43,6 +43,6 @@ The site owner account is an administrator with full control at `/admin`:
 
 | Who | Email | Password | Role |
 | --- | --- | --- | --- |
-| Owner admin | `harshitgadhwal2025@gmail.com` | `EverreadAdmin2026` (override with `ADMIN_PASSWORD`) | Admin · Plus |
+| Owner admin | `harshitgadhwal2025@gmail.com` | `InfinishelfAdmin2026` (override with `ADMIN_PASSWORD`) | Admin · Plus |
 
 The admin console lets you change any user's plan (Free/Plus) or role, reset passwords, reset daily AI usage, delete users (with their uploads), create/edit/delete documents, and view site-wide stats. `ADMIN_EMAIL` and `ADMIN_PASSWORD` environment variables let you point the seeded admin at another account or password. All `/api/admin/*` routes return `401` to guests and `403` to non-admins, and the last remaining administrator cannot be demoted or deleted.

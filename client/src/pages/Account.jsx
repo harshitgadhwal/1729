@@ -178,7 +178,7 @@ export default function Account() {
       {tab === 'uploads' && (
         data.uploads.length === 0 ? (
           <Empty title="No uploads yet">
-            <p className="muted">Upload a PDF or text file and Everread will extract and analyse it.</p>
+            <p className="muted">Upload a PDF or text file and Infinishelf will extract and analyse it.</p>
             <Link className="btn btn-primary" to="/upload">Upload a document</Link>
           </Empty>
         ) : (
