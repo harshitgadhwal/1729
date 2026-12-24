@@ -341,6 +341,97 @@ test('streamed upload stores text and PDF documents and enforces the 500 MB limi
   await call(jar, 'DELETE', `/api/docs/${streamedPdf.json.doc.id}`);
 });
 
+test('chunked uploads assemble files larger than one request and enforce session rules', async () => {
+  const stamp = Date.now();
+  const jar = newJar();
+  const signup = await call(jar, 'POST', '/api/auth/signup', {
+    name: 'Chunk Uploader',
+    email: `chunk-${stamp}@example.com`,
+    password: 'chunktest123',
+  });
+  assert.equal(signup.status, 201, signup.text);
+
+  // Auth and size limits still apply before any bytes are sent.
+  const anonInit = await call(newJar(), 'POST', '/api/upload/chunked/init', { filename: 'big.md', mime: 'text/markdown', size: 1000 });
+  assert.equal(anonInit.status, 401);
+  const tooBig = await call(jar, 'POST', '/api/upload/chunked/init', { filename: 'huge.pdf', mime: 'application/pdf', size: 501 * 1024 * 1024 });
+  assert.equal(tooBig.status, 413, tooBig.text);
+  assert.ok(tooBig.text.includes('500 MB'));
+
+  // Payload spans more than one server chunk (8 MB + tail).
+  const total = 8 * 1024 * 1024 + 50000;
+  const header = Buffer.from('# Chunked Field Notes\n\n');
+  const block = Buffer.from('The chunked uploader keeps every paragraph intact across requests. ');
+  const payload = Buffer.concat([header, Buffer.alloc(total - header.length, block)]);
+  assert.equal(payload.length, total);
+
+  const init = await call(jar, 'POST', '/api/upload/chunked/init', {
+    filename: 'chunked-notes.md',
+    mime: 'text/markdown',
+    size: total,
+    title: 'Chunked Field Notes',
+    author: 'Tester',
+    category: 'Education',
+  });
+  assert.equal(init.status, 201, init.text);
+  const { uploadId, chunkSize, totalChunks } = init.json;
+  assert.ok(uploadId);
+  assert.ok(chunkSize > 0 && chunkSize < total);
+  assert.equal(totalChunks, Math.ceil(total / chunkSize));
+  assert.ok(totalChunks >= 2);
+
+  // Another account cannot push chunks into this session.
+  const otherJar = newJar();
+  const otherSignup = await call(otherJar, 'POST', '/api/auth/signup', {
+    name: 'Other Uploader',
+    email: `chunk-other-${stamp}@example.com`,
+    password: 'chunktest123',
+  });
+  assert.equal(otherSignup.status, 201, otherSignup.text);
+  const forbidden = await callStream(otherJar, `/api/upload/chunked/${uploadId}/chunks?index=0`, payload.slice(0, 100));
+  assert.equal(forbidden.status, 403, forbidden.text);
+  assert.equal(forbidden.json.code, 'upload_forbidden');
+
+  const wrongOrder = await callStream(jar, `/api/upload/chunked/${uploadId}/chunks?index=1`, payload.slice(chunkSize, chunkSize + 10));
+  assert.equal(wrongOrder.status, 409, wrongOrder.text);
+  assert.equal(wrongOrder.json.code, 'chunk_order');
+
+  const early = await call(jar, 'POST', `/api/upload/chunked/${uploadId}/complete`, {});
+  assert.equal(early.status, 409, early.text);
+  assert.equal(early.json.code, 'upload_incomplete');
+
+  for (let index = 0; index < totalChunks; index += 1) {
+    const start = index * chunkSize;
+    const end = Math.min(total, start + chunkSize);
+    const chunk = await callStream(jar, `/api/upload/chunked/${uploadId}/chunks?index=${index}`, payload.slice(start, end));
+    assert.equal(chunk.status, 200, chunk.text);
+    assert.equal(chunk.json.received, end);
+    assert.equal(chunk.json.nextIndex, index + 1);
+  }
+
+  const complete = await call(jar, 'POST', `/api/upload/chunked/${uploadId}/complete`, {});
+  assert.equal(complete.status, 201, complete.text);
+  assert.ok(complete.json.doc.pageCount >= 1);
+  const stored = await call(jar, 'GET', `/api/docs/${complete.json.doc.id}`);
+  assert.equal(stored.status, 200);
+  assert.equal(stored.json.userState.isOwner, true);
+  assert.ok(stored.json.doc.pages.join(' ').includes('Chunked Field Notes'));
+
+  // A completed session is consumed.
+  const again = await call(jar, 'POST', `/api/upload/chunked/${uploadId}/complete`, {});
+  assert.equal(again.status, 404, again.text);
+
+  // Cancelling an in-progress session removes it.
+  const cancelInit = await call(jar, 'POST', '/api/upload/chunked/init', { filename: 'cancel.md', mime: 'text/markdown', size: 1000 });
+  assert.equal(cancelInit.status, 201, cancelInit.text);
+  const cancel = await call(jar, 'DELETE', `/api/upload/chunked/${cancelInit.json.uploadId}`);
+  assert.equal(cancel.status, 200, cancel.text);
+  const afterCancel = await callStream(jar, `/api/upload/chunked/${cancelInit.json.uploadId}/chunks?index=0`, Buffer.alloc(1000, 0x61));
+  assert.equal(afterCancel.status, 404, afterCancel.text);
+
+  await call(jar, 'DELETE', `/api/docs/${complete.json.doc.id}`);
+});
+
 test('free plan previews Plus documents, enforces AI quota, then unlocks on upgrade', async () => {
   const { jar } = await signIn('free@infinishelf.ai', 'free1234');
   const locked = await call(jar, 'GET', '/api/docs/doc_sleep_architect');

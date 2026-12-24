@@ -33,25 +33,54 @@ export const patch = (path, body, opts) => api(path, { ...opts, method: 'PATCH',
 export const del = (path, opts) => api(path, { ...opts, method: 'DELETE' });
 
 /**
- * Streams a document to the server as a raw binary body (no base64/JSON bloat),
- * reporting upload progress as a percentage so 500 MB uploads show movement.
+ * Uploads a document in ordered chunks so files up to 500 MB stay under proxy
+ * request-body limits (hosted ingress rejects single bodies near 100 MB).
+ * Progress is reported 0-99 while chunks upload, then 100 during extraction.
  */
-export function uploadDocument(file, { title = '', author = '', category = 'Other' } = {}, { onProgress } = {}) {
+export async function uploadDocument(file, { title = '', author = '', category = 'Other' } = {}, { onProgress } = {}) {
   const isPdf = /\.pdf$/i.test(file.name) || file.type === 'application/pdf';
-  const qs = new URLSearchParams({
-    filename: file.name,
-    mime: file.type || (isPdf ? 'application/pdf' : 'text/plain'),
-    title,
-    author,
-    category,
-  });
+  const mime = file.type || (isPdf ? 'application/pdf' : 'text/plain');
+  let init;
+  try {
+    init = await api('/api/upload/chunked/init', {
+      method: 'POST',
+      body: { filename: file.name, mime, size: file.size, title, author, category },
+    });
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    throw new ApiError('Upload failed. Check your connection and try again.', 0, {});
+  }
+  const { uploadId, chunkSize = 8 * 1024 * 1024, totalChunks } = init || {};
+  if (!uploadId || !Number.isInteger(totalChunks) || totalChunks < 1) {
+    throw new ApiError('Upload could not be started. Please try again.', 0, {});
+  }
+  try {
+    for (let index = 0; index < totalChunks; index += 1) {
+      const start = index * chunkSize;
+      const end = Math.min(file.size, start + chunkSize);
+      const chunk = file.slice(start, end);
+      await sendChunk(uploadId, index, chunk, (fraction) => {
+        if (onProgress) onProgress(Math.min(99, Math.round(((index + fraction) / totalChunks) * 100)));
+      });
+      if (onProgress) onProgress(Math.min(99, Math.round(((index + 1) / totalChunks) * 100)));
+    }
+  } catch (err) {
+    api(`/api/upload/chunked/${uploadId}`, { method: 'DELETE' }).catch(() => {});
+    throw err instanceof ApiError ? err : new ApiError('Upload failed. Check your connection and try again.', 0, {});
+  }
+  if (onProgress) onProgress(100);
+  return api(`/api/upload/chunked/${uploadId}/complete`, { method: 'POST', body: {} });
+}
+
+/** Sends one binary chunk and resolves with the server's progress counters. */
+function sendChunk(uploadId, index, blob, onChunkProgress) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('POST', `/api/upload/stream?${qs.toString()}`);
+    xhr.open('POST', `/api/upload/chunked/${uploadId}/chunks?index=${index}`);
     xhr.withCredentials = true;
     xhr.setRequestHeader('content-type', 'application/octet-stream');
     xhr.upload.onprogress = (e) => {
-      if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100));
+      if (e.lengthComputable && onChunkProgress) onChunkProgress(e.loaded / (e.total || blob.size || 1));
     };
     xhr.onload = () => {
       let payload = null;
@@ -65,7 +94,7 @@ export function uploadDocument(file, { title = '', author = '', category = 'Othe
     };
     xhr.onerror = () => reject(new ApiError('Upload failed. Check your connection and try again.', 0, {}));
     xhr.onabort = () => reject(new ApiError('Upload cancelled.', 0, {}));
-    xhr.send(file);
+    xhr.send(blob);
   });
 }
 

@@ -152,7 +152,7 @@ export default function Upload() {
             <>
               <span className="dropzone-icon" aria-hidden="true">⇪</span>
               <strong>Drag a file here, or click to browse</strong>
-              <span className="muted small">PDF, .md or .txt up to {MAX_MB} MB</span>
+              <span className="muted small">PDF, .md or .txt up to {MAX_MB} MB · large files upload in chunks automatically</span>
             </>
           )}
         </div>
