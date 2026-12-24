@@ -33,6 +33,10 @@ const MB = 1024 * 1024;
 const MAX_UPLOAD_MB = 500;
 // Extraction caps a document at 320k characters / 40 pages, so a bounded head of a huge text file is plenty.
 const UPLOAD_TEXT_READ_BYTES = 2 * MB;
+// Large files are sent in many small requests so proxy body limits (about 100 MB) never apply.
+const CHUNK_SIZE_BYTES = 8 * MB;
+const CHUNK_SESSION_TTL_MS = 60 * 60 * 1000;
+const chunkUploads = new Map();
 
 export const LIMITS = {
   previewPages: 1,
@@ -218,9 +222,9 @@ function uploadCapError(res, cap) {
 }
 
 /** Stream a raw request body into a temp file, enforcing the byte cap while it arrives. */
-function receiveUploadToFile(req, filePath, maxBytes) {
+function receiveUploadToFile(req, filePath, maxBytes, { append = false } = {}) {
   return new Promise((resolve, reject) => {
-    const out = fs.createWriteStream(filePath);
+    const out = fs.createWriteStream(filePath, append ? { flags: 'a' } : undefined);
     let size = 0;
     let settled = false;
     const fail = (err) => {
@@ -258,6 +262,46 @@ function receiveUploadToFile(req, filePath, maxBytes) {
     req.on('aborted', () => fail(new Error('Upload aborted.')));
     out.on('error', fail);
   });
+}
+
+/** Drop a chunked-upload session and delete any partial temp file. */
+function discardChunkSession(session) {
+  if (!session) return;
+  chunkUploads.delete(session.id);
+  fs.promises.unlink(session.tmpPath).catch(() => {});
+}
+
+/** Remove stale in-progress chunk sessions (dropped connections, abandoned uploads). */
+function sweepChunkUploads() {
+  const cutoff = Date.now() - CHUNK_SESSION_TTL_MS;
+  for (const session of chunkUploads.values()) {
+    if (!session.busy && session.createdAt < cutoff) discardChunkSession(session);
+  }
+}
+
+/** Extract a completed temp file and store it as a document — shared by upload routes. */
+async function deliverExtractedUpload(req, res, tmpPath, { size, filename, mime, title, author, category }) {
+  let buffer;
+  const isPdf = mime === 'application/pdf' || /\.pdf$/i.test(filename);
+  if (isPdf) {
+    buffer = await fs.promises.readFile(tmpPath);
+  } else {
+    const length = Math.min(size, UPLOAD_TEXT_READ_BYTES);
+    buffer = Buffer.alloc(length);
+    const handle = await fs.promises.open(tmpPath, 'r');
+    try {
+      await handle.read(buffer, 0, length, 0);
+    } finally {
+      await handle.close();
+    }
+  }
+  let extracted;
+  try {
+    extracted = await extractDocument(buffer, filename, mime);
+  } catch (err) {
+    return res.status(400).json({ error: err.message || 'Could not extract text from this file.' });
+  }
+  await finishUpload(req, res, extracted, { filename, title, author, category });
 }
 
 /** Store an extracted upload, index it with AI and respond — shared by both upload routes. */
@@ -304,6 +348,8 @@ export function createApp() {
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(express.json({ limit: '20mb' }));
+  const uploadSweeper = setInterval(sweepChunkUploads, 10 * 60 * 1000);
+  uploadSweeper.unref();
 
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -673,30 +719,142 @@ export function createApp() {
       }
       if (size < 20) return res.status(400).json({ error: 'That file looks empty.' });
 
-      let buffer;
-      const isPdf = mime === 'application/pdf' || /\.pdf$/i.test(filename);
-      if (isPdf) {
-        buffer = await fs.promises.readFile(tmpPath);
-      } else {
-        const length = Math.min(size, UPLOAD_TEXT_READ_BYTES);
-        buffer = Buffer.alloc(length);
-        const handle = await fs.promises.open(tmpPath, 'r');
-        try {
-          await handle.read(buffer, 0, length, 0);
-        } finally {
-          await handle.close();
-        }
-      }
-      let extracted;
-      try {
-        extracted = await extractDocument(buffer, filename, mime);
-      } catch (err) {
-        return res.status(400).json({ error: err.message || 'Could not extract text from this file.' });
-      }
-      await finishUpload(req, res, extracted, { filename, title: q.title, author: q.author, category: q.category });
+      await deliverExtractedUpload(req, res, tmpPath, { size, filename, mime, title: q.title, author: q.author, category: q.category });
     } finally {
       fs.promises.unlink(tmpPath).catch(() => {});
     }
+  });
+
+  /* ---------- chunked uploads (for files above proxy body limits) ---------- */
+
+  // Start an upload session: the browser then sends the file as sequential chunks.
+  app.post('/api/upload/chunked/init', requireUser, (req, res) => {
+    const user = req.user;
+    const cap = uploadCap(user);
+    if (uploadCount(user.id) >= cap) return uploadCapError(res, cap);
+    const body = req.body || {};
+    const size = Number(body.size);
+    if (!Number.isSafeInteger(size) || size <= 0) return res.status(400).json({ error: 'A valid file size is required.' });
+    if (size > LIMITS.maxUploadBytes) return res.status(413).json({ error: `That file is too large (${MAX_UPLOAD_MB} MB limit).` });
+    if (size < 20) return res.status(400).json({ error: 'That file looks empty.' });
+    sweepChunkUploads();
+    // Keep at most a few live sessions per account; discard the oldest idle ones.
+    const mine = [...chunkUploads.values()].filter((s) => s.userId === user.id).sort((a, b) => a.createdAt - b.createdAt);
+    for (let i = 0; i < mine.length - 3; i += 1) {
+      if (!mine[i].busy) discardChunkSession(mine[i]);
+    }
+    const id = crypto.randomBytes(16).toString('hex');
+    const filename = String(body.filename || 'document.txt').slice(0, 140);
+    const mime = String(body.mime || '').slice(0, 100);
+    const text = (value, max) => (typeof value === 'string' ? value.slice(0, max) : '');
+    const session = {
+      id,
+      userId: user.id,
+      filename,
+      mime,
+      title: text(body.title, 120),
+      author: text(body.author, 80),
+      category: text(body.category, 40),
+      size,
+      chunkSize: CHUNK_SIZE_BYTES,
+      totalChunks: Math.ceil(size / CHUNK_SIZE_BYTES),
+      nextIndex: 0,
+      received: 0,
+      tmpPath: path.join(os.tmpdir(), `infinishelf-chunk-${id}`),
+      busy: false,
+      createdAt: Date.now(),
+    };
+    chunkUploads.set(id, session);
+    res.status(201).json({ uploadId: id, chunkSize: session.chunkSize, totalChunks: session.totalChunks, received: 0 });
+  });
+
+  // Receive one raw binary chunk and append it to the session's temp file.
+  app.post('/api/upload/chunked/:id/chunks', requireUser, async (req, res) => {
+    const session = chunkUploads.get(String(req.params.id));
+    if (!session) return res.status(404).json({ error: 'Upload session not found or expired. Start the upload again.', code: 'upload_session_missing' });
+    if (session.userId !== req.user.id) return res.status(403).json({ error: 'This upload belongs to another account.', code: 'upload_forbidden' });
+    if (session.busy) return res.status(409).json({ error: 'A chunk is already uploading for this session.', code: 'chunk_busy' });
+    const index = Number(req.query.index);
+    if (!Number.isInteger(index) || index < 0 || index >= session.totalChunks) {
+      return res.status(400).json({ error: 'Invalid chunk index.', code: 'chunk_index' });
+    }
+    if (index !== session.nextIndex) {
+      return res.status(409).json({ error: 'Chunks must be uploaded in order.', code: 'chunk_order', expected: session.nextIndex });
+    }
+    const expectedBytes = Math.min(session.chunkSize, session.size - index * session.chunkSize);
+    const declared = Number(req.headers['content-length']);
+    if (Number.isFinite(declared) && declared > expectedBytes) {
+      return res.status(413).json({ error: 'Chunk is larger than the expected size.', code: 'chunk_too_large' });
+    }
+    session.busy = true;
+    try {
+      let bytes;
+      try {
+        bytes = await receiveUploadToFile(req, session.tmpPath, expectedBytes, { append: index > 0 });
+      } catch (err) {
+        discardChunkSession(session);
+        if (err.code === 'UPLOAD_TOO_LARGE') {
+          return res.status(413).json({ error: 'Chunk is larger than the expected size.', code: 'chunk_too_large' });
+        }
+        return res.status(400).json({ error: 'Could not read the uploaded chunk.' });
+      }
+      if (bytes !== expectedBytes) {
+        discardChunkSession(session);
+        return res.status(400).json({ error: 'Chunk size did not match the expected size.', code: 'chunk_size_mismatch' });
+      }
+      session.received += bytes;
+      session.nextIndex += 1;
+      session.busy = false;
+      res.json({ received: session.received, nextIndex: session.nextIndex, totalChunks: session.totalChunks });
+    } catch (err) {
+      discardChunkSession(session);
+      throw err;
+    }
+  });
+
+  // Finish a chunked upload: extract text, summarize with AI and create the document.
+  app.post('/api/upload/chunked/:id/complete', requireUser, async (req, res) => {
+    const session = chunkUploads.get(String(req.params.id));
+    if (!session) return res.status(404).json({ error: 'Upload session not found or expired. Start the upload again.', code: 'upload_session_missing' });
+    if (session.userId !== req.user.id) return res.status(403).json({ error: 'This upload belongs to another account.', code: 'upload_forbidden' });
+    if (session.busy) return res.status(409).json({ error: 'This upload is still receiving data.', code: 'chunk_busy' });
+    if (session.nextIndex !== session.totalChunks || session.received !== session.size) {
+      return res.status(409).json({
+        error: 'Upload is incomplete. Send the remaining chunks first.',
+        code: 'upload_incomplete',
+        received: session.received,
+        size: session.size,
+        nextIndex: session.nextIndex,
+        totalChunks: session.totalChunks,
+      });
+    }
+    session.busy = true;
+    chunkUploads.delete(session.id);
+    const cap = uploadCap(req.user);
+    if (uploadCount(req.user.id) >= cap) {
+      fs.promises.unlink(session.tmpPath).catch(() => {});
+      return uploadCapError(res, cap);
+    }
+    try {
+      await deliverExtractedUpload(req, res, session.tmpPath, {
+        size: session.size,
+        filename: session.filename,
+        mime: session.mime,
+        title: session.title,
+        author: session.author,
+        category: session.category,
+      });
+    } finally {
+      fs.promises.unlink(session.tmpPath).catch(() => {});
+    }
+  });
+
+  app.delete('/api/upload/chunked/:id', requireUser, (req, res) => {
+    const session = chunkUploads.get(String(req.params.id));
+    if (!session) return res.status(404).json({ error: 'Upload session not found.', code: 'upload_session_missing' });
+    if (session.userId !== req.user.id) return res.status(403).json({ error: 'This upload belongs to another account.', code: 'upload_forbidden' });
+    discardChunkSession(session);
+    res.json({ ok: true });
   });
 
   app.delete('/api/docs/:id', requireUser, (req, res) => {
